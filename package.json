@@ -1,0 +1,14 @@
+{
+  "name": "forest-shuffle-web",
+  "version": "1.0.0",
+  "description": "《森森不息》Forest Shuffle 2-5人原版标准联机 Web 桌游（支持三大扩展与 OpenPlayYard 账号联动）",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test/engine.test.js && node test/expansions.test.js && node test/auth.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  }
+}

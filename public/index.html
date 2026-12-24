@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>森森不息 · Forest Shuffle 原版联机桌游</title>
+  <link rel="stylesheet" href="styles.css?v=20261224a" />
+</head>
+<body>
+  <!-- 森林氛围背景层 -->
+  <div class="bg-stage" aria-hidden="true"></div>
+  <div class="winter-frost-veil" id="winterFrostVeil" aria-hidden="true"></div>
+  <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+
+  <!-- 重要事件横幅（冬季卡/同色奖励/空地清扫/终局） -->
+  <div id="bannerOverlay" class="banner-overlay" aria-live="polite"></div>
+
+  <!-- Toast 提示容器 -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- ==================== 视图 1：联机大厅 / 建房页面 ==================== -->
+  <div id="lobbyView" class="view">
+    <div class="lobby-shell">
+      <header class="lobby-header">
+        <a href="/" class="back-hub" id="backHubLink">← 返回 OpenPlayYard</a>
+        <div class="lobby-header-right">
+          <button type="button" class="btn btn-emerald-ghost btn-sm guide-open" data-guide>🌱 新手教程</button>
+          <div class="conn-badge" id="connBadge">
+            <span class="dot"></span>
+            <span class="text">连接服务器中...</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="lobby-hero">
+        <div class="hero-cards-fan" aria-hidden="true">
+          <img src="assets/art/oak.webp" alt="" class="fan-img fan-1" />
+          <img src="assets/art/red_fox.webp" alt="" class="fan-img fan-2" />
+          <img src="assets/art/peacock_butterfly.webp" alt="" class="fan-img fan-3" />
+        </div>
+        <h1>森森不息 <span class="sub-en">FOREST SHUFFLE</span></h1>
+        <p class="hero-subtitle">2～5 人原版生态策略 · 180 张基础牌 + 3 大官方扩展可选 · 种植林木，栖息百兽，迎冬决胜</p>
+      </div>
+
+      <div class="lobby-grid">
+        <section class="panel lobby-card">
+          <h2>🌲 创建或加入森林对局</h2>
+          <div class="field">
+            <div class="field-label-row">
+              <label for="nicknameInput">你的守林人昵称</label>
+              <span id="accountSyncBadge" class="account-sync-badge hidden"></span>
+            </div>
+            <input id="nicknameInput" type="text" maxlength="32" placeholder="输入昵称，例如：橡林行者" autocomplete="off" />
+          </div>
+
+          <div class="lobby-exp-box">
+            <div class="lobby-exp-head">
+              <span>📦 扩展包（可勾选 0～3 个，默认纯基础版）</span>
+            </div>
+            <div class="exp-mini-bar" id="lobbyExpBar">
+              <label class="exp-chip"><input type="checkbox" value="alpine" /><span>🏔️ 阿尔卑斯</span></label>
+              <label class="exp-chip"><input type="checkbox" value="woodland_edge" /><span>🌾 林缘</span></label>
+              <label class="exp-chip"><input type="checkbox" value="exploration" /><span>🧭 探索</span></label>
+            </div>
+          </div>
+
+          <div class="lobby-actions">
+            <button id="createRoomBtn" class="btn btn-gold btn-lg">
+              <span>🌳 创建联机房间</span>
+            </button>
+            <button id="quickPracticeBtn" class="btn btn-emerald btn-lg">
+              <span>🤖 一键人机开练</span>
+            </button>
+          </div>
+
+          <div class="lobby-tutorial-banner">
+            <div class="tut-banner-copy">
+              <strong>第一次玩《森森不息》？</strong>
+              <span>2 分钟交互式分步教学，亲手演练种树、塞双面牌、同色奖励与冬季结算！</span>
+            </div>
+            <button type="button" class="btn btn-gold-outline btn-sm guide-open" data-guide>🌱 开始新手教程</button>
+          </div>
+
+          <div class="divider"><span>或者通过 4 位房间码加入</span></div>
+
+          <div class="join-row">
+            <input id="roomCodeInput" type="text" maxlength="6" placeholder="输入 4 位房间码，如 F8K2" autocomplete="off" />
+            <button id="joinRoomBtn" class="btn btn-secondary">加入房间</button>
+          </div>
+
+          <div class="lobby-tips">
+            <button id="openRulesFromLobby" class="link-btn">📖 规则与全物种图鉴</button>
+            <button type="button" class="link-btn" data-open-stats>🏆 胜率与最高分榜</button>
+          </div>
+        </section>
+
+        <section class="panel lobby-card">
+          <div class="panel-head-row">
+            <h2>🌿 当前活跃房间</h2>
+            <button id="refreshRoomsBtn" class="btn btn-ghost btn-sm">刷新</button>
+          </div>
+          <div id="roomListBox" class="room-list">
+            <div class="empty-hint">暂无公开房间。创建房间后可把邀请链接发给好友，或直接点「一键人机开练」。</div>
+          </div>
+          <div class="lobby-rule-badges">
+            <span>🌳 原版 180 张基础</span>
+            <span>🏔️ 阿尔卑斯 +36</span>
+            <span>🌾 林缘灌木 +36</span>
+            <span>🧭 探索洞穴 &amp; Promo</span>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 视图 2：房间等待室 ==================== -->
+  <div id="waitingView" class="view hidden">
+    <div class="waiting-shell">
+      <header class="lobby-header">
+        <button id="leaveWaitingBtn" class="btn btn-ghost btn-sm">← 退出房间</button>
+        <button type="button" class="room-code-pill" id="waitingCodePill" title="点击复制邀请链接">
+          房间码 <strong id="waitingRoomCode">----</strong>
+          <span class="copy-hint">复制链接</span>
+        </button>
+        <div class="conn-badge" id="waitingConnBadge">
+          <span class="dot"></span>
+          <span class="text">联机正常</span>
+        </div>
+      </header>
+
+      <div class="waiting-grid">
+        <section class="panel waiting-main">
+          <div class="panel-head-row">
+            <h2>等待守林人入座（<span id="waitingPlayerCount">1</span>/5）</h2>
+            <button id="copyInviteBtn" class="btn btn-secondary btn-sm">🔗 复制邀请链接</button>
+          </div>
+          <p class="waiting-sub" id="waitingSetupInfo">支持 2～5 人原版规则：2/3/4/5 人局分别随机移除 30/20/10/0 张底牌，每人起手 6 张。</p>
+
+          <div id="waitingSeats" class="seats-grid"></div>
+
+          <!-- 扩展包自由勾选区（0～3 个，房主可调，客端实时同步） -->
+          <div class="waiting-exp-section">
+            <div class="waiting-exp-head">
+              <strong>📦 扩展包配置（自由勾选 0～3 个）</strong>
+              <span id="waitingExpBadge" class="waiting-exp-badge">纯原版基础（158 张）</span>
+            </div>
+            <div id="waitingExpGrid" class="expansion-picker-grid">
+              <label class="exp-option" data-exp="alpine">
+                <input type="checkbox" value="alpine" />
+                <div class="exp-opt-body">
+                  <div class="exp-opt-title">🏔️ 阿尔卑斯 <small>Alpine · +36 张</small></div>
+                  <div class="exp-opt-desc">欧洲落叶松/瑞士石松 + 金雕/胡兀鹫/旱獭/雪兔/羱羊等 15 种高山生物</div>
+                </div>
+              </label>
+              <label class="exp-option" data-exp="woodland_edge">
+                <input type="checkbox" value="woodland_edge" />
+                <div class="exp-opt-body">
+                  <div class="exp-opt-title">🌾 林缘 <small>Woodland Edge · +36 张</small></div>
+                  <div class="exp-opt-desc">全新「灌木」4 槽位常驻摸牌引擎 + 仓鸮/野猫/林鼬/异株荨麻叠蝶/水䶄种苗</div>
+                </div>
+              </label>
+              <label class="exp-option" data-exp="exploration">
+                <input type="checkbox" value="exploration" />
+                <div class="exp-opt-body">
+                  <div class="exp-opt-title">🧭 探索 <small>Exploration · 5 洞穴 + 15 Promo</small></div>
+                  <div class="exp-opt-desc">5 张非对称特殊洞穴（蝙蝠洞/收藏家/孤寂/走私者/补给）+ 15 张稀有 Promo 卡</div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="waiting-guide">
+            <button type="button" class="btn btn-gold-outline btn-sm guide-open" data-guide>🌱 打开新手交互教程</button>
+            <span>等待好友入座时可先上手演练，房主开局时自动返回牌桌。</span>
+          </div>
+
+          <div class="waiting-host-bar" id="waitingHostBar">
+            <button id="addBotBtn" class="btn btn-secondary">🤖 添加森林 AI 补位</button>
+            <button id="startGameBtn" class="btn btn-gold btn-lg">✨ 开始生态对局</button>
+          </div>
+          <div id="waitingGuestHint" class="guest-hint hidden">等待房主点击开始游戏...</div>
+        </section>
+
+        <section class="panel waiting-chat-panel">
+          <h2>💬 林间聊天室</h2>
+          <div id="waitingChatList" class="chat-list"></div>
+          <form id="waitingChatForm" class="chat-form">
+            <input id="waitingChatInput" type="text" maxlength="120" placeholder="打个招呼，准备开启森林之旅..." autocomplete="off" />
+            <button type="submit" class="btn btn-secondary btn-sm">发送</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 视图 3：正式对局牌桌 ==================== -->
+  <div id="gameView" class="view hidden">
+    <header class="game-topbar">
+      <div class="topbar-left">
+        <button id="gameRoomCodeBtn" class="room-mini-pill" title="点击复制邀请链接">
+          🌲 <span id="gameRoomCode">----</span>
+        </button>
+        <div class="active-exp-pills hidden" id="activeExpPills"></div>
+        <div class="winter-pill" id="winterTracker" title="翻出第 3 张冬季卡时游戏立即结束！">
+          <span>❄️</span>
+          <strong id="winterCountText">0/3</strong>
+        </div>
+      </div>
+
+      <button type="button" class="turn-status" id="turnStatusBar" title="点击查看全员计分与回合顺序">
+        <span id="roundBadge">第 1 轮</span>
+        <span class="turn-dot"></span>
+        <span id="turnStatusText">正在同步森林...</span>
+        <span class="extra-turn-tag hidden" id="extraTurnTag">⚡ 额外回合</span>
+      </button>
+
+      <div class="topbar-right">
+        <button id="soundToggleBtn" class="icon-btn" title="开关音效" aria-label="开关音效">🔊</button>
+        <button type="button" class="btn btn-ghost btn-sm guide-open" data-guide title="新手交互教程">🌱 <span class="hide-xs">教程</span></button>
+        <button id="openRulesBtn" class="btn btn-ghost btn-sm" title="规则与物种图鉴">📖 <span class="hide-xs">图鉴</span></button>
+        <button id="toggleDrawerBtn" class="btn btn-ghost btn-sm" aria-label="聊天与日志">
+          💬 <span class="hide-xs">日志</span> <span id="chatUnreadDot" class="unread-dot hidden"></span>
+        </button>
+        <button id="leaveGameBtn" class="btn btn-danger-ghost btn-sm">退出</button>
+      </div>
+    </header>
+
+    <main class="game-workspace">
+      <!-- 顶部条：牌库 + 林间空地 + 洞穴 -->
+      <section class="clearing-bar panel-glass">
+        <button type="button" id="deckDrawBtn" class="deck-stack" title="点击从牌库顶抽 1 张牌">
+          <div class="deck-card-art"></div>
+          <div class="deck-meta">
+            <span class="deck-label">牌库</span>
+            <strong id="deckCountText">0</strong>
+          </div>
+          <span class="deck-cta hidden" id="deckDrawHint">点击抽牌</span>
+        </button>
+
+        <div class="clearing-zone">
+          <div class="clearing-head">
+            <div class="clearing-title">
+              <span>🌿 林间空地</span>
+              <span class="clearing-meter" id="clearingMeter">0 / 10</span>
+              <span class="clearing-warn hidden" id="clearingWarn">⚠️ 回合末满 10 张将全部清空！</span>
+            </div>
+            <div class="clearing-sub" id="clearingSubHint">出牌支付的牌会落在这里，抽牌时可任选拾取</div>
+          </div>
+          <div id="clearingCards" class="clearing-cards"></div>
+        </div>
+
+        <button type="button" id="myCaveBtn" class="cave-widget" title="查看我的洞穴冬储">
+          <div class="cave-art" id="myCaveArt"></div>
+          <div class="cave-meta">
+            <span id="myCaveLabel">洞穴</span>
+            <strong id="myCaveCount">0</strong>
+          </div>
+        </button>
+      </section>
+
+      <!-- 玩家森林切换栏 -->
+      <section class="players-strip" id="playersStrip"></section>
+
+      <!-- 核心林区展示画布 -->
+      <section class="forest-stage">
+        <div class="forest-stage-head">
+          <div class="forest-owner-info">
+            <span class="owner-dot" id="viewedOwnerDot"></span>
+            <strong id="viewedOwnerName">我的森林</strong>
+            <span class="owner-stats" id="viewedOwnerStats"></span>
+          </div>
+          <div class="forest-stage-actions">
+            <button type="button" id="backToMyForestBtn" class="btn btn-gold btn-sm hidden">↩ 返回我的森林</button>
+            <button type="button" id="openScoreDetailBtn" class="btn btn-ghost btn-sm">📊 实时计分明细</button>
+          </div>
+        </div>
+
+        <!-- 上下文操作指引横幅（出牌选槽/付款/挂起效果/起手重抽） -->
+        <div id="actionPromptBar" class="action-prompt-bar hidden"></div>
+
+        <!-- 树木与生态集群滚动区域 -->
+        <div id="forestGrid" class="forest-grid"></div>
+      </section>
+
+      <!-- 底部手牌坞 -->
+      <section class="hand-dock panel-glass" id="handDock">
+        <div class="hand-dock-head">
+          <div class="hand-title-group">
+            <strong>🃏 我的手牌</strong>
+            <span class="hand-count-pill" id="handCountPill">0 / 10</span>
+            <span class="hand-hint-inline" id="handHintInline">点击卡牌查看详情或打出</span>
+          </div>
+          <div class="hand-controls">
+            <div id="paymentActionGroup" class="payment-action-group hidden">
+              <span id="paymentStatusText" class="payment-status-text"></span>
+              <button type="button" id="confirmPlayBtn" class="btn btn-gold btn-sm" disabled>确认打出</button>
+              <button type="button" id="cancelPlayBtn" class="btn btn-ghost btn-sm">取消</button>
+            </div>
+            <div id="sortControls" class="sort-controls">
+              <button type="button" class="sort-btn active" data-sort="kind">按类型</button>
+              <button type="button" class="sort-btn" data-sort="color">按树色</button>
+              <button type="button" class="sort-btn" data-sort="cost">按费用</button>
+            </div>
+          </div>
+        </div>
+        <div id="handCards" class="hand-cards"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 弹层 1：卡牌操作与详情面板 ==================== -->
+  <div id="cardSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel card-sheet-panel">
+      <div class="modal-head">
+        <h3 id="cardSheetTitle">卡牌详情</h3>
+        <button type="button" class="modal-close" id="closeCardSheetBtn" aria-label="关闭">✕</button>
+      </div>
+      <div id="cardSheetBody" class="card-sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹层 2：实时计分明细 / 洞穴查看 ==================== -->
+  <div id="infoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel info-modal-panel">
+      <div class="modal-head">
+        <h3 id="infoModalTitle">明细</h3>
+        <button type="button" class="modal-close" id="closeInfoModalBtn" aria-label="关闭">✕</button>
+      </div>
+      <div id="infoModalBody" class="info-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹层 3：终局结算与胜利庆典 ==================== -->
+  <div id="victoryModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel victory-panel">
+      <div class="victory-header">
+        <div class="victory-crown">🏆</div>
+        <h2 id="victoryHeadline">寒冬已至 · 生态结算</h2>
+        <p id="victorySubline"></p>
+      </div>
+      <div id="victoryRankings" class="victory-rankings"></div>
+      <div class="victory-actions">
+        <button type="button" id="playAgainBtn" class="btn btn-gold btn-lg hidden">🔄 返回房间再来一局</button>
+        <button type="button" id="closeVictoryBtn" class="btn btn-secondary">查看终局森林</button>
+        <button type="button" id="victoryLeaveBtn" class="btn btn-ghost">返回大厅</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹层 4：完整规则与 57 物种图鉴 ==================== -->
+  <div id="rulesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel rules-panel">
+      <div class="modal-head">
+        <h3>📖 《森森不息》原版规则与物种图鉴</h3>
+        <button type="button" class="modal-close" id="closeRulesBtn" aria-label="关闭">✕</button>
+      </div>
+      <div class="rules-tabs">
+        <button type="button" class="rules-tab active" data-rtab="overview">30秒速览</button>
+        <button type="button" class="rules-tab" data-rtab="trees">树木图鉴</button>
+        <button type="button" class="rules-tab" data-rtab="shrubs_caves">灌木与洞穴</button>
+        <button type="button" class="rules-tab" data-rtab="canopy">树顶生灵</button>
+        <button type="button" class="rules-tab" data-rtab="ground">树底生灵</button>
+        <button type="button" class="rules-tab" data-rtab="sides">树侧生灵</button>
+      </div>
+      <div id="rulesContent" class="rules-content"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹层 5：胜率统计 ==================== -->
+  <div id="statsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-panel stats-panel">
+      <div class="modal-head">
+        <h3>🏆 守林人胜率与高分榜</h3>
+        <button type="button" class="modal-close" id="closeStatsBtn" aria-label="关闭">✕</button>
+      </div>
+      <div id="statsBody" class="stats-body"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 侧边抽屉：聊天与对局日志 ==================== -->
+  <aside id="sideDrawer" class="side-drawer hidden">
+    <div class="drawer-head">
+      <div class="drawer-tabs">
+        <button type="button" class="drawer-tab active" data-dtab="log">📜 对局日志</button>
+        <button type="button" class="drawer-tab" data-dtab="chat">💬 聊天</button>
+      </div>
+      <button type="button" class="modal-close" id="closeDrawerBtn" aria-label="关闭">✕</button>
+    </div>
+    <div id="drawerLogPane" class="drawer-pane">
+      <div id="gameLogList" class="game-log-list"></div>
+    </div>
+    <div id="drawerChatPane" class="drawer-pane hidden">
+      <div id="gameChatList" class="chat-list"></div>
+      <form id="gameChatForm" class="chat-form">
+        <input id="gameChatInput" type="text" maxlength="120" placeholder="发条消息..." autocomplete="off" />
+        <button type="submit" class="btn btn-secondary btn-sm">发送</button>
+      </form>
+    </div>
+  </aside>
+
+  <!-- ==================== 交互式新手教学对话框 ==================== -->
+  <dialog id="guideDialog" aria-labelledby="guideTitle">
+    <div class="guide-head">
+      <strong>🌱 森森不息 · 交互新手教程</strong>
+      <span id="guideProgress">1 / 8</span>
+      <button type="button" id="guideExit" class="btn btn-ghost btn-sm">关闭</button>
+    </div>
+    <div class="guide-track" aria-hidden="true"><span id="guideBar"></span></div>
+    <div class="guide-body">
+      <div class="guide-instruction" aria-live="polite">
+        <h2 id="guideTitle" tabindex="-1"></h2>
+        <p id="guideText"></p>
+      </div>
+      <div id="guideStage" class="guide-stage"></div>
+      <div id="guideFeedback" class="guide-feedback" role="status"></div>
+    </div>
+    <div class="guide-actions">
+      <button type="button" id="guideBack" class="btn btn-ghost">上一步</button>
+      <div class="guide-actions-right">
+        <button type="button" id="guideStartPractice" class="btn btn-emerald hidden">🤖 直接开一局人机实战</button>
+        <button type="button" id="guideNext" class="btn btn-gold">下一步</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="audio.js?v=20261224a"></script>
+  <script src="vfx.js?v=20261224a"></script>
+  <script src="card-render.js?v=20261224a"></script>
+  <script src="tutorial.js?v=20261224a"></script>
+  <script src="app.js?v=20261224a"></script>
+</body>
+</html>
