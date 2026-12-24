@@ -97,6 +97,7 @@ async function run() {
     assert.ok(roomMsg, 'Expected ROOM_STATE after CREATE_ROOM');
     assert.strictEqual(roomMsg.room.hostId, parsed.clientId);
     assert.strictEqual(roomMsg.room.players[0].name, nick);
+    assert.strictEqual(roomMsg.room.players[0].opyUsername, 'ngr');
     assert.strictEqual('userId' in roomMsg.room.players[0], false, 'Private userId must not leak in room broadcasts');
     const roomCode = roomMsg.room.code;
 
@@ -137,6 +138,28 @@ async function run() {
   assert.strictEqual(rows[0].winRate, 50);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
+
+  console.log('=== 4. 校验起手重抽洗回牌库（不永久移除）与仅统计纯真人对局 ===');
+  const { createGame, applyAction } = require('../server/engine');
+  const gMulligan = createGame([
+    { id: 'u1', name: 'P1', username: 'p1', isBot: false },
+    { id: 'u2', name: 'P2', username: 'p2', isBot: false }
+  ], { keepOrder: true });
+  // 强制模拟 P1 起手无树重抽
+  gMulligan.phase = 'mulligan';
+  gMulligan.rawDeck = gMulligan.deck.filter((c) => c.kind !== 'winter');
+  gMulligan.deck = [];
+  gMulligan.players[0].mulliganEligible = true;
+  gMulligan.players[0].mulliganDone = false;
+  gMulligan.players[1].mulliganEligible = false;
+  gMulligan.players[1].mulliganDone = true;
+  const removedBefore = gMulligan.removedCount;
+  const rawBefore = gMulligan.rawDeck.length;
+  const mRes = applyAction(gMulligan, 'u1', { type: 'MULLIGAN', redraw: true });
+  assert.strictEqual(mRes.ok, true);
+  assert.strictEqual(gMulligan.removedCount, removedBefore, 'Mulligan must return cards to deck, not remove them');
+  assert.strictEqual(gMulligan.deck.length, rawBefore + 3, 'Finalized deck must preserve returned cards + 3 winter cards');
+
   console.log('🎉 ALL OPENPLAYYARD AUTH TESTS PASSED!');
 }
 

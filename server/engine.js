@@ -89,6 +89,7 @@ function createGame(roomPlayers, options = {}) {
     return {
       id: rp.id,
       name: rp.name,
+      opyUsername: rp.username || rp.opyUsername || '',
       isBot: Boolean(rp.isBot),
       avatarColor: rp.avatarColor || '#34d399',
       caveType: useSpecialCaves ? assignedCaves[idx % assignedCaves.length] : 'default',
@@ -158,9 +159,11 @@ function performMulliganForPlayer(game, player, redraw) {
   player.mulliganDone = true;
   player.mulliganEligible = false;
   if (redraw) {
-    game.removedCount += player.hand.length;
+    // 官方规则：重抽时将原 6 张手牌洗回牌库并重新抽 6 张
+    const returned = player.hand.splice(0, player.hand.length);
+    game.rawDeck = shuffle([...game.rawDeck, ...returned]);
     player.hand = game.rawDeck.splice(0, 6);
-    pushLog(game, `🔄 ${player.name} 起手无树木卡，选择重抽 6 张新牌`, 'info');
+    pushLog(game, `🔄 ${player.name} 起手无树木卡，将手牌洗回牌库并重抽 6 张新牌`, 'info');
   } else {
     pushLog(game, `✋ ${player.name} 选择保留当前起手手牌`, 'info');
   }
@@ -799,6 +802,7 @@ function computeRankings(game) {
     return {
       id: p.id,
       name: p.name,
+      opyUsername: p.opyUsername || '',
       isBot: p.isBot,
       avatarColor: p.avatarColor,
       caveType: p.caveType,
@@ -941,9 +945,9 @@ function getPlayableHalvesForFilter(player, tag, speciesFilter) {
   return options;
 }
 
-function triggerPassiveMushrooms(game, player, triggerType) {
+function triggerPassiveMushrooms(game, player, triggerType, excludeUid = null) {
   const mushrooms = getAllDwellers(player).filter(({ dw }) => {
-    if (dw.playedTurn >= game.turnNumber) return false;
+    if (excludeUid && dw.uid === excludeUid) return false;
     const sp = DWELLER_SPECIES[dw.species];
     return sp?.effect?.type === 'passive_mushroom' && sp.effect.trigger === triggerType;
   });
@@ -1196,17 +1200,17 @@ function executePlayCard(game, player, payload, opts = {}) {
   // 常驻灌木触发（含免费打出时也触发）
   if (triggerPassiveShrubs(game, player, halfData.tags)) return { ok: true };
 
-  // 常驻蘑菇触发（在支付费用之后、效果与奖励之前）
+  // 常驻蘑菇触发（在支付费用之后、效果与奖励之前；不触发刚刚打出的蘑菇自身）
   if (half === 'top') {
-    if (triggerPassiveMushrooms(game, player, 'play_top')) return { ok: true };
+    if (triggerPassiveMushrooms(game, player, 'play_top', dwellerNode.uid)) return { ok: true };
   } else if (half === 'bottom') {
-    if (triggerPassiveMushrooms(game, player, 'play_bottom')) return { ok: true };
+    if (triggerPassiveMushrooms(game, player, 'play_bottom', dwellerNode.uid)) return { ok: true };
   }
   if (halfData.tags.includes('pawed')) {
-    if (triggerPassiveMushrooms(game, player, 'play_pawed')) return { ok: true };
+    if (triggerPassiveMushrooms(game, player, 'play_pawed', dwellerNode.uid)) return { ok: true };
   }
   if (halfData.tags.includes('alpine')) {
-    if (triggerPassiveMushrooms(game, player, 'play_alpine')) return { ok: true };
+    if (triggerPassiveMushrooms(game, player, 'play_alpine', dwellerNode.uid)) return { ok: true };
   }
 
   // 免费打出的卡不触发自身效果与奖励
@@ -1652,13 +1656,20 @@ function applyAction(game, playerId, action) {
       if (action.type !== 'PLAY_CARD') {
         return { ok: false, error: '鼹鼠爆发中：请继续打出手牌，或点击「结束连打」' };
       }
+      const prevLen = game.turnState.pending.length;
       const r = executePlayCard(game, active, action, { isMoleChain: true });
       if (!r.ok) return r;
       if (game.status === 'finished') return { ok: true };
-      if (active.hand.length === 0) {
-        game.turnState.pending.shift();
-        advanceAfterPendingCheck(game);
+      // 若在鼹鼠连打中打出的牌触发了新的挂起子步骤，将其提到 mole_play 之前优先结算
+      if (game.turnState.pending.length > prevLen) {
+        const newlyAdded = game.turnState.pending.splice(prevLen);
+        game.turnState.pending.unshift(...newlyAdded);
       }
+      if (active.hand.length === 0) {
+        const moleIdx = game.turnState.pending.findIndex((item) => item.type === 'mole_play');
+        if (moleIdx >= 0) game.turnState.pending.splice(moleIdx, 1);
+      }
+      advanceAfterPendingCheck(game);
       return { ok: true };
     }
   }
@@ -1735,6 +1746,7 @@ function buildClientView(game, viewerId) {
     return {
       id: p.id,
       name: p.name,
+      opyUsername: p.opyUsername || '',
       isBot: p.isBot,
       avatarColor: p.avatarColor,
       caveType: p.caveType || 'default',

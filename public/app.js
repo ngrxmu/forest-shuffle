@@ -562,14 +562,17 @@
         if (p.isBot) badges.push('🤖 AI');
         if (isMe) badges.push('你');
         if (!p.isBot && !p.online) badges.push('离线');
+        const opyAttr = !p.isBot && p.opyUsername
+          ? ` data-opy-username="${UI.esc(p.opyUsername)}" data-opy-name="${UI.esc(p.name)}" title="点击查看 ${UI.esc(p.name)} 的各游戏胜率"`
+          : '';
         seatsHTML.push(`
-          <div class="seat-card">
+          <div class="seat-card${opyAttr ? ' opy-ps-clickable' : ''}"${opyAttr}>
             <div class="seat-avatar" style="background:${p.avatarColor}">${UI.esc(p.name.slice(0, 1))}</div>
             <div style="min-width:0;flex:1">
-              <div class="seat-name">${UI.esc(p.name)}</div>
+              <div class="seat-name">${UI.esc(p.name)}${opyAttr ? ' <span class="opy-stat-hint">📊</span>' : ''}</div>
               <div class="seat-tags">${badges.join(' · ') || '已就座'}</div>
             </div>
-            ${isHost && !isMe ? `<button type="button" class="seat-remove" data-remove="${UI.esc(p.id)}" title="移出">✕</button>` : ''}
+            ${isHost && !isMe ? `<button type="button" class="seat-remove" data-opy-ignore="1" data-remove="${UI.esc(p.id)}" title="移出">✕</button>` : ''}
           </div>
         `);
       }
@@ -763,11 +766,14 @@
       const isViewed = p.id === state.viewedPlayerId;
       const isActive = idx === g.currentPlayerIndex && g.status === 'playing';
       const isMe = p.id === state.clientId;
+      const statsPill = !p.isBot && p.opyUsername
+        ? `<span class="ptab-stats-pill opy-ps-clickable" data-opy-username="${UI.esc(p.opyUsername)}" data-opy-name="${UI.esc(p.name)}" title="查看 ${UI.esc(p.name)} 各游戏胜率">📊</span>`
+        : '';
       return `
         <button type="button" class="player-tab${isViewed ? ' is-viewed' : ''}${isActive ? ' is-active' : ''}" data-view-pid="${UI.esc(p.id)}">
           <div class="ptab-avatar" style="background:${p.avatarColor}">${UI.esc(p.name.slice(0, 1))}</div>
           <div class="ptab-info">
-            <div class="ptab-name">${UI.esc(p.name)}${isMe ? ' (你)' : ''}</div>
+            <div class="ptab-name">${UI.esc(p.name)}${isMe ? ' (你)' : ''}${statsPill}</div>
             <div class="ptab-nums">
               <span>🌳 ${p.forest.length}</span>
               <span>🃏 ${p.handCount}</span>
@@ -779,7 +785,8 @@
       `;
     }).join('');
     $('playersStrip').querySelectorAll('[data-view-pid]').forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = (e) => {
+        if (e.target.closest('[data-opy-username]')) return;
         state.viewedPlayerId = btn.dataset.viewPid;
         AudioFX.playClick();
         renderGame();
@@ -1141,9 +1148,14 @@
         picked === need &&
         state.draft.paymentIds.every((id) => UI.cardHasTreeSymbol(me.hand.find((c) => c.id === id), targetObj.treeSymbol));
 
+      const symName = targetObj.treeSymbol ? (state.catalog?.trees?.[targetObj.treeSymbol]?.name || '') : '';
+      const bonusHint = targetObj.bonus && need > 0 && symName
+        ? `（全选「${symName}」色可激活奖励）`
+        : '';
       $('paymentStatusText').textContent = allMatch
         ? `已选 ${picked}/${need} · ✨ 同色奖励已激活！`
-        : `已选 ${picked}/${need} 张支付牌`;
+        : `已选 ${picked}/${need} 张支付牌${bonusHint}`;
+      $('paymentStatusText').classList.toggle('is-bonus-ready', Boolean(allMatch));
       $('confirmPlayBtn').disabled = picked !== need;
       $('handHintInline').textContent = `点选手牌作为费用支付`;
     } else {
@@ -1478,9 +1490,9 @@
       return `
         <div class="rank-card" style="margin-bottom:10px">
           <div class="rank-top">
-            <div style="display:flex;align-items:center;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px"${!p.isBot && p.opyUsername ? ` class="opy-ps-clickable" data-opy-username="${UI.esc(p.opyUsername)}" data-opy-name="${UI.esc(p.name)}" title="点击查看各游戏胜率"` : ''}>
               <span class="seat-avatar" style="width:28px;height:28px;font-size:12px;background:${p.avatarColor}">${UI.esc(p.name.slice(0, 1))}</span>
-              <strong>${UI.esc(p.name)}</strong>
+              <strong>${UI.esc(p.name)}${!p.isBot && p.opyUsername ? ' <span class="opy-stat-hint">📊</span>' : ''}</strong>
             </div>
             <span class="rank-score-big">${bd.total} 分</span>
           </div>
@@ -1534,11 +1546,11 @@
     $('victoryRankings').innerHTML = rankings.map((rk, i) => `
       <div class="rank-card${rk.isWinner ? ' winner' : ''}">
         <div class="rank-top">
-          <div style="display:flex;align-items:center;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px"${!rk.isBot && rk.opyUsername ? ` class="opy-ps-clickable" data-opy-username="${UI.esc(rk.opyUsername)}" data-opy-name="${UI.esc(rk.name)}" title="点击查看各游戏胜率"` : ''}>
             <strong style="font-size:18px;color:#fde68a">#${i + 1}</strong>
             <span class="seat-avatar" style="width:32px;height:32px;background:${rk.avatarColor}">${UI.esc(rk.name.slice(0, 1))}</span>
             <div>
-              <strong>${UI.esc(rk.name)}</strong>
+              <strong>${UI.esc(rk.name)}${!rk.isBot && rk.opyUsername ? ' <span class="opy-stat-hint">📊</span>' : ''}</strong>
               <div style="font-size:12px;color:#b7ccb8">🌳 ${rk.treeCount} 棵树 · 🕳 ${rk.caveCount} 洞穴</div>
             </div>
           </div>
@@ -1953,6 +1965,24 @@
         $('drawerLogPane').classList.toggle('hidden', state.drawerTab !== 'log');
         $('drawerChatPane').classList.toggle('hidden', state.drawerTab !== 'chat');
       };
+    });
+
+    // 快捷键支持：Esc 取消出牌/关闭弹层，Enter 确认付款出牌
+    window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.key === 'Escape') {
+        if (!$('cardSheetModal').classList.contains('hidden')) { closeCardSheet(); return; }
+        if (!$('infoModal').classList.contains('hidden')) { $('infoModal').classList.add('hidden'); return; }
+        if (!$('rulesModal').classList.contains('hidden')) { $('rulesModal').classList.add('hidden'); return; }
+        if (!$('statsModal').classList.contains('hidden')) { $('statsModal').classList.add('hidden'); return; }
+        if (state.draft && state.draft.step === 'pay') {
+          state.draft = null;
+          renderGame();
+        }
+      } else if (e.key === 'Enter' && state.draft?.step === 'pay' && !$('confirmPlayBtn').disabled) {
+        AudioFX.playClick();
+        submitDraftPlay();
+      }
     });
   }
 

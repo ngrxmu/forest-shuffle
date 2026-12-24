@@ -1,8 +1,40 @@
 /**
  * 《森森不息》多人房间管理器（参考《璀璨宝石》实现，支持 2～5 人联机、一键人机开练、断线重连与 AI 托管）
  */
+const http = require('http');
 const { createGame, applyAction, buildClientView, decideBotAction } = require('./engine');
 const { normalizeExpansions, EXPANSIONS_META } = require('./cards');
+
+function reportOpenPlayYardMatch(payload) {
+  const endpoint = process.env.OPY_INTERNAL_URL || 'http://127.0.0.1:8080/api/internal/match-result';
+  if (!endpoint || process.env.OPY_DISABLE_REPORT === '1') return;
+  try {
+    const url = new URL(endpoint);
+    const body = JSON.stringify(payload);
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: url.port || 80,
+        path: url.pathname + url.search,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body)
+        },
+        timeout: 2500
+      },
+      (res) => {
+        res.resume();
+      }
+    );
+    req.on('error', () => {});
+    req.on('timeout', () => req.destroy());
+    req.write(body);
+    req.end();
+  } catch {
+    // Non-blocking best-effort stats report
+  }
+}
 
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const AVATAR_COLORS = ['#34d399', '#f59e0b', '#38bdf8', '#fb7185', '#a78bfa'];
@@ -165,6 +197,7 @@ class RoomManager {
         if (!m || m.online || m.autoBot) return;
 
         m.autoBot = true;
+        room.aiParticipated = true;
         m.baseName = m.baseName || m.name;
         m.name = `${m.baseName}(AI托管中)`;
         if (room.game) {
@@ -279,6 +312,7 @@ class RoomManager {
           players: room.players.map((m) => ({
             id: m.id,
             name: m.name,
+            opyUsername: m.isBot ? '' : (m.username || ''),
             isBot: m.isBot,
             autoBot: Boolean(m.autoBot),
             online: m.online,
@@ -472,6 +506,7 @@ class RoomManager {
     // 对局进行中主动离开 -> AI 接管
     member.online = false;
     member.autoBot = true;
+    room.aiParticipated = true;
     member.baseName = member.baseName || member.name;
     member.name = `${member.baseName}(AI托管中)`;
     if (room.game) {
@@ -560,6 +595,8 @@ class RoomManager {
     room.game = createGame(room.players, { expansions: room.expansions || [] });
     room.status = 'playing';
     room.statsRecorded = false;
+    room.aiParticipated = room.players.some((p) => p.isBot);
+    room.matchStartedAt = Date.now();
     room.lastActiveAt = Date.now();
 
     this.broadcastRoom(room);
@@ -625,18 +662,43 @@ class RoomManager {
     if (room.game && room.game.status === 'finished') {
       room.status = 'finished';
       this.clearBotTimer(room);
-      if (!room.statsRecorded && this.stats) {
+      if (!room.statsRecorded) {
         room.statsRecorded = true;
         const memberById = new Map(room.players.map((m) => [m.id, m]));
-        const enriched = (room.game.rankings || []).map((r) => {
-          const member = memberById.get(r.id);
-          return {
-            ...r,
-            accountKey: member && member.userId ? `opy:${member.userId}` : '',
-            username: member && member.username ? member.username : ''
-          };
-        });
-        this.stats.recordGame(enriched);
+        const hasAi = Boolean(room.aiParticipated) || room.players.some((p) => p.isBot || p.autoBot);
+        const humanMembers = room.players.filter((p) => !p.isBot && !p.autoBot);
+
+        // 仅统计纯真人对局（不含 AI 参与或中途 AI 托管）
+        if (!hasAi && humanMembers.length >= 2) {
+          const enriched = (room.game.rankings || []).map((r) => {
+            const member = memberById.get(r.id);
+            return {
+              ...r,
+              accountKey: member && member.userId ? `opy:${member.userId}` : '',
+              username: member && member.username ? member.username : ''
+            };
+          });
+          if (this.stats) {
+            this.stats.recordGame(enriched);
+          }
+          const opyPlayers = (room.game.rankings || []).map((r) => {
+            const member = memberById.get(r.id);
+            return {
+              user_id: member?.userId || '',
+              is_winner: Boolean(r.isWinner),
+              score: Number(r.score) || 0,
+              is_bot: Boolean(r.isBot)
+            };
+          });
+          if (opyPlayers.every((p) => /^\d+$/.test(String(p.user_id)))) {
+            reportOpenPlayYardMatch({
+              match_id: `forest-shuffle:${room.code}:${room.matchStartedAt || Date.now()}`,
+              game_slug: 'forest-shuffle',
+              has_ai: false,
+              players: opyPlayers
+            });
+          }
+        }
       }
       this.broadcastLobbyToAllFreeClients();
     }
